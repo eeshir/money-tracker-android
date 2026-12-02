@@ -1,5 +1,6 @@
 package com.moneytracker.app.presentation.refunds
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,7 +54,7 @@ fun RefundLinksSection(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.refund_section_title), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(stringResource(R.string.refund_section_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(status, style = MaterialTheme.typography.bodyMedium)
+        Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         FilledTonalButton(onClick = { open = true }) {
             Icon(Icons.AutoMirrored.Filled.CallSplit, contentDescription = null)
             Text(stringResource(R.string.refund_section_button), modifier = Modifier.padding(start = 8.dp))
@@ -70,19 +71,49 @@ fun RefundLinksSection(
     }
 }
 
-/** Read-only row on a refund's detail: linked amount and floater. */
+/** Read-only row on a refund's detail: linked amount and floater, and the expenses it is linked to (tap one to open it). */
 @Composable
-fun RefundLinkedRow(refundId: Long, amount: BigDecimal, currency: String, viewModel: RefundLinkViewModel = hiltViewModel()) {
+fun RefundLinkedRow(
+    refundId: Long, amount: BigDecimal, currency: String,
+    onOpenTransaction: (Long) -> Unit = {},
+    viewModel: RefundLinkViewModel = hiltViewModel()
+) {
     val status = refundStatus(refundId, amount, currency, viewModel)
+    val expenses by remember(refundId) { viewModel.linkedExpenses(refundId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(Icons.AutoMirrored.Filled.CallSplit, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Column {
             Text(stringResource(R.string.refund_section_title), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(status, style = MaterialTheme.typography.bodyMedium)
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            LinkedTransactionLines(expenses, onOpenTransaction)
         }
+    }
+}
+
+/** Read-only row on an expense's detail: the refunds that paid it back (tap one to open it). Nothing when there are none. */
+@Composable
+fun LinkedRefundsLines(expenseId: Long, onOpenTransaction: (Long) -> Unit, viewModel: RefundLinkViewModel = hiltViewModel()) {
+    val refunds by remember(expenseId) { viewModel.linkedRefunds(expenseId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    if (refunds.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 4.dp, bottom = 12.dp)) {
+        Column { LinkedTransactionLines(refunds, onOpenTransaction) }
+    }
+}
+
+/** One tappable line per linked transaction: name, date and the amount linked. */
+@Composable
+private fun LinkedTransactionLines(items: List<LinkedTransaction>, onOpen: (Long) -> Unit) {
+    val date = remember { java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy") }
+    items.forEach { item ->
+        Text(
+            "${item.name} · ${item.date.format(date)} · ${CurrencyFormatter.formatCurrency(item.amount, item.currency)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { onOpen(item.id) }.padding(vertical = 6.dp)
+        )
     }
 }

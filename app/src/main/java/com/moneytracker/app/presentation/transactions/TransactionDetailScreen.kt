@@ -138,6 +138,8 @@ fun TransactionDetailScreen(
     onNavigateToLoanDetail: (Long) -> Unit = {},
     onDuplicateTransaction: (Long) -> Unit = {},
     onNavigateToGoal: (Long) -> Unit = {},
+    /** Opens another transaction, e.g. the expense a refund is linked to. */
+    onOpenTransaction: (Long) -> Unit = {},
     onCreateGoal: () -> Unit = {},
     viewModel: TransactionDetailViewModel = hiltViewModel(),
     goalsViewModel: TransactionGoalsViewModel = hiltViewModel(),
@@ -390,6 +392,7 @@ fun TransactionDetailScreen(
                 hasSplits = hasSplits,
                 loan = loan,
                 onNavigateToLoanDetail = onNavigateToLoanDetail,
+                onOpenTransaction = onOpenTransaction,
                 onUnmarkLoanClick = { showUnmarkLoanConfirm = true },
                 accountProfileId = accountProfileId,
                 hazeState = hazeState,
@@ -555,6 +558,7 @@ private fun TransactionDetailContent(
     hasSplits: Boolean,
     loan: LoanEntity?,
     onNavigateToLoanDetail: (Long) -> Unit,
+    onOpenTransaction: (Long) -> Unit,
     onUnmarkLoanClick: () -> Unit,
     accountProfileId: Long?,
     hazeState: HazeState,
@@ -604,6 +608,7 @@ private fun TransactionDetailContent(
                 hasSplits = hasSplits,
                 loan = loan,
                 onNavigateToLoanDetail = onNavigateToLoanDetail,
+                onOpenTransaction = onOpenTransaction,
                 onUnmarkLoanClick = onUnmarkLoanClick,
                 accountProfileId = accountProfileId,
                 towardGoals = towardGoals,
@@ -625,6 +630,7 @@ private fun TransactionReceipt(
     hasSplits: Boolean,
     loan: LoanEntity?,
     onNavigateToLoanDetail: (Long) -> Unit,
+    onOpenTransaction: (Long) -> Unit = {},
     onUnmarkLoanClick: () -> Unit,
     accountProfileId: Long? = null,
     towardGoals: @Composable () -> Unit = {},
@@ -977,10 +983,14 @@ private fun TransactionReceipt(
                         CurrencyFormatter.formatCurrency(transaction.amount, transaction.currency)
                     )
                 )
+                // Which refunds paid it back.
+                com.moneytracker.app.presentation.refunds.LinkedRefundsLines(transaction.id, onOpenTransaction)
             }
             if (com.moneytracker.app.data.refunds.RefundLinks.isLinkManaged(transaction)) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                com.moneytracker.app.presentation.refunds.RefundLinkedRow(transaction.id, transaction.amount, transaction.currency)
+                com.moneytracker.app.presentation.refunds.RefundLinkedRow(
+                    transaction.id, transaction.amount, transaction.currency, onOpenTransaction = onOpenTransaction
+                )
             }
             // From an expense: choose which refunds paid it back.
             if ((transaction.transactionType == TransactionType.EXPENSE || transaction.transactionType == TransactionType.CREDIT) &&

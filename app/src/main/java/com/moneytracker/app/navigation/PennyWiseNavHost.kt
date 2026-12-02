@@ -199,6 +199,9 @@ fun PennyWiseNavHost(
                     onNavigateToGoal = { goalId ->
                         navController.navigate(GoalDetail(goalId)) { launchSingleTop = true }
                     },
+                    onOpenTransaction = { id ->
+                        navController.navigate(TransactionDetail(id)) { launchSingleTop = true }
+                    },
                     onCreateGoal = {
                         navController.navigate(GoalEdit()) { launchSingleTop = true }
                     }

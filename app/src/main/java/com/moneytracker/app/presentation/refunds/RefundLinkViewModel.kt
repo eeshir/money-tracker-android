@@ -70,6 +70,9 @@ data class RefundLinkState(
         targets.mapNotNull { t -> amountOf(t.key)?.let { RefundLinks.Request(t.expense.id, t.category, it) } }
 }
 
+/** One transaction on the other end of a refund link, with how much of the refund sits on it. */
+data class LinkedTransaction(val id: Long, val name: String, val date: java.time.LocalDate, val amount: BigDecimal, val currency: String)
+
 @HiltViewModel
 class RefundLinkViewModel @Inject constructor(
     private val links: RefundLinkRepository,
@@ -77,6 +80,24 @@ class RefundLinkViewModel @Inject constructor(
     private val splitDao: TransactionSplitDao,
     private val allocations: RefundAllocationDao
 ) : ViewModel() {
+
+    /** The expenses [refundId] is linked to, newest first, with the amount it put on each. */
+    fun linkedExpenses(refundId: Long): kotlinx.coroutines.flow.Flow<List<LinkedTransaction>> =
+        allocations.observeForRefund(refundId).map { list ->
+            list.groupBy { it.expenseId }.mapNotNull { (id, parts) ->
+                val e = transactions.getTransactionById(id)?.takeIf { !it.isDeleted } ?: return@mapNotNull null
+                LinkedTransaction(e.id, e.merchantName, e.dateTime.toLocalDate(), parts.fold(BigDecimal.ZERO) { a, x -> a + x.amount }, e.currency)
+            }.sortedByDescending { it.date }
+        }
+
+    /** The refunds that pay back [expenseId] and still count, newest first, with the amount each put on it. */
+    fun linkedRefunds(expenseId: Long): kotlinx.coroutines.flow.Flow<List<LinkedTransaction>> =
+        allocations.observeForExpense(expenseId).map { list ->
+            list.groupBy { it.refundId }.mapNotNull { (id, parts) ->
+                val r = transactions.getTransactionById(id)?.takeIf { !it.isDeleted && RefundLinks.isRefund(it) } ?: return@mapNotNull null
+                LinkedTransaction(r.id, r.merchantName, r.dateTime.toLocalDate(), parts.fold(BigDecimal.ZERO) { a, x -> a + x.amount }, r.currency)
+            }.sortedByDescending { it.date }
+        }
 
     private val _state = MutableStateFlow(RefundLinkState())
     val state: StateFlow<RefundLinkState> = _state.asStateFlow()

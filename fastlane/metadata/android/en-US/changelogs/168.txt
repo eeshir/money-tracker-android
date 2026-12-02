@@ -1,0 +1,2 @@
+• A refund now lists the expenses it is linked to, and an expense lists the refunds that paid it back. Tap one to open it.
+• The "Linked / Floater" line on a refund is readable in dark mode (it was black).
