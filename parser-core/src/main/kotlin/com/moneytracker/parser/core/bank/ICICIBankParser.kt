@@ -445,6 +445,11 @@ class ICICIBankParser : BaseIndianBankParser() {
 
         // Pattern 7: AutoPay specific - extract service name
         if (message.contains("AutoPay", ignoreCase = true)) {
+            // "Rs 1800.00 successfully debited from ICICI Bank XX1234 on 12-Nov-26 towards Sample Broker via UPI AutoPay mandate"
+            Regex("""towards\s+(.+?)\s+via\s+UPI\s+AutoPay""", RegexOption.IGNORE_CASE).find(message)?.let { match ->
+                val merchant = cleanMerchantName(match.groupValues[1].trim())
+                if (isValidMerchantName(merchant)) return merchant
+            }
             // Look for common AutoPay services
             val lowerMessage = message.lowercase()
             return when {
@@ -710,11 +715,19 @@ class ICICIBankParser : BaseIndianBankParser() {
 
     private fun isOutwardDollarTransfer(message: String) = message.contains("InfoNRS*USD", ignoreCase = true)
 
+    // Whole words, so "kite" or "ach" inside another word never counts.
+    private val investmentPayee = Regex(
+        """\b(zerodha|groww|upstox|kuvera|etmoney|et money|paytm money|smallcase|indmoney|indian clearing|iccl|nsccl|nse clearing)\b"""
+    )
+
     override fun extractTransactionType(message: String): TransactionType? {
         // Money sent abroad this way is for investing there, so it is not counted as spending.
         if (isOutwardDollarTransfer(message)) return TransactionType.INVESTMENT
 
         val lowerMessage = message.lowercase()
+
+        // Money paid to a broker, a clearing corporation or an investing app is invested, not spent.
+        if (lowerMessage.contains("debited") && investmentPayee.containsMatchIn(lowerMessage)) return TransactionType.INVESTMENT
 
         // NEFT/RTGS transfer confirmation to sender - "credited to the beneficiary account"
         // This means the sender's money was sent OUT to the beneficiary

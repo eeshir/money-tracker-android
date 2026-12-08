@@ -3,6 +3,7 @@ package com.moneytracker.app.data.refunds
 import com.moneytracker.app.data.database.entity.BudgetImpactType
 import com.moneytracker.app.data.database.entity.TransactionEntity
 import com.moneytracker.app.data.database.entity.TransactionType
+import com.moneytracker.app.data.mapper.canonicalizeMerchantName
 import com.moneytracker.app.data.mapper.isCreditCardPayment
 import java.math.BigDecimal
 import java.time.Duration
@@ -57,23 +58,10 @@ object CardRefundMatcher {
         purchases: List<TransactionEntity>,
         roomUsed: MutableMap<Long, BigDecimal> = HashMap()
     ): List<RefundLinks.Request> {
-        val merchant = key(refund.merchantName)
         fun room(p: TransactionEntity) =
             p.amount - (p.refundedTotal ?: BigDecimal.ZERO) - (roomUsed[p.id] ?: BigDecimal.ZERO)
 
-        val candidates = purchases.filter {
-            it.transactionType == TransactionType.CREDIT &&
-                it.bankName == refund.bankName && it.accountNumber == refund.accountNumber &&
-                RefundLinks.canLink(refund.copy(budgetImpactType = BudgetImpactType.DEDUCT_SPENT), it) &&
-                sameMerchant(merchant, key(it.merchantName)) &&
-                !it.dateTime.isAfter(refund.dateTime.plus(SLACK)) &&
-                !it.dateTime.isBefore(refund.dateTime.minus(LOOKBACK)) &&
-                room(it) > BigDecimal.ZERO
-        }
-        val ordered = candidates.sortedWith(
-            compareByDescending<TransactionEntity> { room(it).compareTo(refund.amount) >= 0 && it.amount.compareTo(refund.amount) == 0 }
-                .thenByDescending { it.dateTime }
-        )
+        val ordered = ranked(refund, purchases.filter { room(it) > BigDecimal.ZERO }, ::room)
         var left = refund.amount
         val requests = ArrayList<RefundLinks.Request>()
         for (p in ordered) {
@@ -87,9 +75,47 @@ object CardRefundMatcher {
         return requests
     }
 
+    /**
+     * The purchases [refund] could be paying back, likeliest first: one of exactly its amount, then one the bank
+     * names with the same shop code ("WWWMYNTR1000004" on both messages), then the latest.
+     */
+    fun ranked(
+        refund: TransactionEntity,
+        purchases: List<TransactionEntity>,
+        room: (TransactionEntity) -> BigDecimal = { it.amount - (it.refundedTotal ?: BigDecimal.ZERO) }
+    ): List<TransactionEntity> {
+        val code = shopText(refund)
+        return purchases.filter {
+            it.transactionType == TransactionType.CREDIT && sameSource(refund, it) &&
+                RefundLinks.canLink(refund.copy(budgetImpactType = BudgetImpactType.DEDUCT_SPENT), it) &&
+                !it.dateTime.isAfter(refund.dateTime.plus(SLACK)) &&
+                !it.dateTime.isBefore(refund.dateTime.minus(LOOKBACK))
+        }.sortedWith(
+            compareByDescending<TransactionEntity> { room(it).compareTo(refund.amount) >= 0 && it.amount.compareTo(refund.amount) == 0 }
+                .thenByDescending { code != null && shopText(it) == code }
+                .thenByDescending { it.dateTime }
+        )
+    }
+
+    /** Whether [refund] and [purchase] are on the same account and from the same shop. */
+    fun sameSource(refund: TransactionEntity, purchase: TransactionEntity): Boolean =
+        purchase.bankName == refund.bankName && purchase.accountNumber == refund.accountNumber &&
+            sameMerchant(key(refund.merchantName), key(purchase.merchantName))
+
+    /**
+     * The shop code in the bank's message, after "At", "By" or "refunded by". Only a text with a number in it tells
+     * purchases apart; a plain shop name ("MYNTRA VIA SMARTBUY") is shared by too many.
+     */
+    private fun shopText(t: TransactionEntity): String? =
+        t.smsBody?.let { SHOP_TEXT.find(it) }?.groupValues?.get(1)?.lowercase()?.filter { it.isLetterOrDigit() }
+            ?.takeIf { text -> text.length >= MIN_KEY && text.any { it.isDigit() } }
+
+    private val SHOP_TEXT = Regex("""(?i)\b(?:refunded by|at|by)\s+(.+?)(?:\s{2,}|\s+on\s+\d)""")
+
     private const val MIN_KEY = 4
 
-    private fun key(name: String?) = name.orEmpty().lowercase().filter { it.isLetterOrDigit() }
+    // The shop's usual name first, so a bank's cut-off or longer spelling of it still matches.
+    private fun key(name: String?) = canonicalizeMerchantName(name.orEmpty()).lowercase().filter { it.isLetterOrDigit() }
 
     private fun sameMerchant(a: String, b: String) =
         a.length >= MIN_KEY && b.length >= MIN_KEY && (a == b || a.contains(b) || b.contains(a))

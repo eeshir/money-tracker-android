@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="refund_link_title">Link refund to expenses</string>
+    <string name="link_progress_linked">%1$s of %2$s linked</string>
+    <string name="link_progress_left">%1$s left</string>
+    <string name="link_progress_over">%1$s too much</string>
+    <string name="link_progress_done">All linked</string>
+    <string name="link_row_linked">Linked %1$s</string>
+    <string name="link_row_change">Change amount</string>
+    <string name="link_section_best">Best matches</string>
+    <string name="link_section_other">Other expenses</string>
+    <string name="link_section_other_refunds">Other refunds</string>
+    <string name="link_search_refunds">Search refunds</string>
     <string name="refund_link_loading">Loading…</string>
     <string name="refund_link_not_saved">Save this transaction as a Refund first, then link it to expenses.</string>
     <string name="refund_link_ok">OK</string>
     <string name="refund_link_summary">This refund is %1$s. Put it on the expenses it pays back.</string>
     <string name="refund_link_floater_line">Linked %1$s · Floater %2$s</string>
-    <string name="refund_link_floater_hint">The floater counts for nothing until you link it to an expense.</string>
+    <string name="refund_link_floater_hint">Tap a purchase to link it. What is not linked counts for nothing.</string>
     <string name="refund_link_over_refund">You linked more than the refund.</string>
     <string name="refund_link_cut_notice">Some amounts were cut to fit what the expenses still had room for.</string>
     <string name="refund_link_search">Search expenses</string>

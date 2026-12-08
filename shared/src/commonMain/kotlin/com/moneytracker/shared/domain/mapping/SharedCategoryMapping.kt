@@ -548,7 +548,9 @@ object SharedCategoryMapping {
         "hamleys", "snapdeal", "shopclues", "firstcry", "pepperfry", "urban ladder", "wakefit",
         "purplle", "sugar cosmetics", "mamaearth", "mcaffeine", "minimalist", "beardo", "man matters",
         "the man company", "store", "mart",
-        "shein", "temu", "ikea", "centrepoint", "home center", "home centre"
+        "shein", "temu", "ikea", "centrepoint", "home center", "home centre",
+        // A clothing store (Fashion Factory) that card SMS name "CENTRO".
+        "centro", "fashion factory"
     )
     // Shopping is evaluated before Healthcare, so its generic retail words
     // ("store", "mart") swallowed chemists — "SALT LAKE MEDICAL STORE" came

@@ -1,0 +1,7 @@
+• New refund linking screens: tap to link, best matches first; covers a year, finds amounts.
+• HDFC refunds texted twice count once.
+• "WWWMYNTR…" refunds match Myntra.
+• Bill payments, also via CRED, go to the card billed that amount; a bill still on its way is taken off.
+• A sync no longer removes own-account credits as copies.
+• Broker payments (Zerodha, SIP autopay) count as investments.
+• Fashion Factory ("Centro") is Shopping.

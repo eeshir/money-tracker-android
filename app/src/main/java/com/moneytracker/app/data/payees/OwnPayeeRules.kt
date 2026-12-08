@@ -1,12 +1,15 @@
 package com.moneytracker.app.data.payees
 
 import android.content.Context
+import com.moneytracker.app.data.database.entity.AccountBalanceEntity
 import com.moneytracker.app.data.database.entity.TransactionEntity
 import com.moneytracker.app.data.database.entity.TransactionType
+import com.moneytracker.app.data.statement.CardDue
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.math.BigDecimal
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
@@ -74,8 +77,60 @@ class OwnPayeeRuleStore @Inject constructor(
 /** Which rule a debit falls under, and which credit on another account it pairs with. */
 object OwnPayeeMatcher {
 
+    /** A bill is often paid a little over or under its statement's rounded total. */
+    private val DUE_TOLERANCE = BigDecimal.ONE
+
+    /** Days after the due date that a payment can still be for that statement. */
+    private const val LATE_DAYS = 7L
+
+    /**
+     * The card [debit] paid, when its amount says so. A bank can word the payee the same for all its cards
+     * ("PZ HDFC CC BILL"), so one rule can not tell them apart: if the rule pays a card and exactly one card of that
+     * bank has a statement asking for this amount, that card was paid. Null leaves the rule as it is.
+     */
+    fun cardPaid(rule: OwnPayeeRule, debit: TransactionEntity, dues: List<CardDue>): String? {
+        val bank = rule.targetBank ?: return null
+        val sameBank = dues.filter { it.bankName.trim().equals(bank.trim(), ignoreCase = true) }
+        // Only for a rule that pays a card: a savings account of the same bank must not be swapped for a card.
+        if (sameBank.none { it.cardLast4 == rule.targetLast4 }) return null
+        val day = debit.dateTime.toLocalDate()
+        return sameBank.filter {
+            (it.totalDue - debit.amount).abs() <= DUE_TOLERANCE && day.isAfter(it.statementDate) && !day.isAfter(it.dueDate.plusDays(LATE_DAYS))
+        }.singleOrNull()?.cardLast4
+    }
+
     /** Days either side of a debit that its credit may be dated (bank value dates differ). */
     const val PAIR_WINDOW_DAYS = 3L
+
+    /**
+     * For a rule that names no account (a bill service such as CRED pays whichever card the person picks): the one
+     * card, of any bank, whose statement bill is exactly this payment. Only the bill counts; what a card owes today
+     * has later spends in it.
+     */
+    fun cardBilled(rule: OwnPayeeRule, debit: TransactionEntity, dues: List<CardDue>): CardDue? {
+        if (rule.hasTarget) return null
+        val day = debit.dateTime.toLocalDate()
+        return dues.filter {
+            (it.totalDue - debit.amount).abs() <= DUE_TOLERANCE && day.isAfter(it.statementDate) && !day.isAfter(it.dueDate.plusDays(LATE_DAYS))
+        }.singleOrNull()
+    }
+
+    /** Whether [t] is a credit the app recorded itself for a payment between own accounts. */
+    fun isRecordedCredit(t: TransactionEntity): Boolean = t.smsSender == null && t.smsBody?.endsWith("(own account)") == true
+
+    /**
+     * The same question answered from what the cards owe, for a phone with no statement due on record (a restore does
+     * not carry them): exactly one card of the bank whose outstanding, recorded before the payment, is this amount.
+     * [latest] is each account's newest balance row.
+     */
+    fun cardOwing(rule: OwnPayeeRule, debit: TransactionEntity, latest: List<AccountBalanceEntity>): String? {
+        val bank = rule.targetBank ?: return null
+        val cards = latest.filter { it.isCreditCard && it.bankName.trim().equals(bank.trim(), ignoreCase = true) }
+        if (cards.none { it.accountLast4 == rule.targetLast4 }) return null
+        return cards.filter {
+            it.currency == debit.currency && (it.balance - debit.amount).abs() <= DUE_TOLERANCE && debit.dateTime.isAfter(it.timestamp)
+        }.singleOrNull()?.accountLast4
+    }
 
     /**
      * The rule for money going out of an account to [debit]'s payee: the most

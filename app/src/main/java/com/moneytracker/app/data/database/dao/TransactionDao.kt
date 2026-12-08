@@ -87,7 +87,7 @@ interface TransactionDao {
         SELECT * FROM transactions WHERE is_deleted = 0 AND currency = :currency
         AND transaction_type IN ('EXPENSE', 'CREDIT') AND excluded_from_analytics = 0
         AND loan_id IS NULL AND lent_shares_total IS NULL
-        AND (date_time >= :from OR id IN (:keepIds)) ORDER BY date_time DESC LIMIT 400
+        AND (date_time >= :from OR id IN (:keepIds)) ORDER BY date_time DESC
     """)
     suspend fun getLinkableExpenses(currency: String, from: java.time.LocalDateTime, keepIds: List<Long>): List<TransactionEntity>
 
@@ -448,17 +448,20 @@ interface TransactionDao {
 
     /**
      * Active rows that share their exact SMS with another active row — duplicates
-     * left by earlier rescans (#886). Grouped and resolved by the caller.
+     * left by earlier rescans (#886). Grouped and resolved by the caller. Only messages a sender sent: a credit the
+     * app records for a payment between own accounts has no sender and the same wording every time, and two
+     * identical statement rows ("… PDF") are two purchases. Neither is a copy of one SMS.
      */
     @Query(
         """
         SELECT t.* FROM transactions t
         INNER JOIN (
-            SELECT sms_body AS body, IFNULL(sms_sender, '') AS sender FROM transactions
+            SELECT sms_body AS body, sms_sender AS sender FROM transactions
             WHERE is_deleted = 0 AND sms_body IS NOT NULL AND sms_body != ''
-            GROUP BY sms_body, IFNULL(sms_sender, '')
+            AND sms_sender IS NOT NULL AND sms_sender != '' AND sms_sender NOT LIKE '% PDF'
+            GROUP BY sms_body, sms_sender
             HAVING COUNT(*) > 1
-        ) d ON t.sms_body = d.body AND IFNULL(t.sms_sender, '') = d.sender
+        ) d ON t.sms_body = d.body AND t.sms_sender = d.sender
         WHERE t.is_deleted = 0
         ORDER BY t.sms_body, t.id
         """

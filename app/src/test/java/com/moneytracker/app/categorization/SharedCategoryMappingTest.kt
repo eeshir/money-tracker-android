@@ -58,6 +58,12 @@ class SharedCategoryMappingTest {
         assertCategory("Groceries", "ZEPTO")
     }
 
+    @Test
+    fun `a clothing store the card names Centro is Shopping`() {
+        assertCategory("Shopping", "CENTRO")
+        assertCategory("Shopping", "FASHION FACTORY")
+    }
+
     // --- words that were claiming merchants they had no business claiming ---
 
     @Test

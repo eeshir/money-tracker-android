@@ -40,8 +40,19 @@ data class ExpenseLinkState(
     val saving: Boolean = false,
     val notice: Boolean = false,
     val saved: Boolean = false,
-    val unavailable: Boolean = false
+    val unavailable: Boolean = false,
+    val query: String = "",
+    /** Refunds to list first: those linked here and those from the same shop and account. */
+    val suggested: Set<Long> = emptySet()
 ) {
+    val visibleOptions: List<RefundOption>
+        get() {
+            val q = query.trim().lowercase()
+            return if (q.isEmpty()) options else options.filter {
+                it.refund.merchantName.lowercase().contains(q) || it.refund.amount.toPlainString().contains(q)
+            }
+        }
+
     private fun amountOf(refundId: Long) = inputs[refundId]?.trim()?.replace(",", "")?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
 
     private fun here(refundId: Long) = allocations.filter { it.refundId == refundId && it.expenseId == expense?.id && it.category == part }
@@ -112,7 +123,15 @@ class ExpenseRefundLinkViewModel @Inject constructor(
                 else splits.groupBy { it.category }.mapValues { (_, v) -> v.fold(BigDecimal.ZERO) { a, x -> a + x.amount } }
             val refunds = links.observeLinkManagedRefunds().first().filter { RefundLinks.canLink(it, expense) }
             val allocations = links.observeLiveAllocations().first()
-            val base = ExpenseLinkState(expense = expense, parts = parts, costOfPart = costOfPart, part = parts.first(), refunds = refunds, allocations = allocations)
+            val linkedHere = allocations.filter { it.expenseId == expenseId }.map { it.refundId }.toSet()
+            val suggested = linkedHere + refunds.filter { com.moneytracker.app.data.refunds.CardRefundMatcher.sameSource(it, expense) }.map { it.id }
+            val sorted = refunds.sortedWith(
+                compareByDescending<TransactionEntity> { it.id in linkedHere }.thenByDescending { it.id in suggested }.thenByDescending { it.dateTime }
+            )
+            val base = ExpenseLinkState(
+                expense = expense, parts = parts, costOfPart = costOfPart, part = parts.first(), refunds = sorted,
+                allocations = allocations, suggested = suggested
+            )
             _state.value = base.copy(inputs = base.existing())
         }
     }
@@ -134,6 +153,15 @@ class ExpenseRefundLinkViewModel @Inject constructor(
         }
         val give = option.available.min(s.cost - others).max(BigDecimal.ZERO)
         s.copy(inputs = s.inputs + (refundId to give.stripTrailingZeros().toPlainString()), notice = false)
+    }
+
+    fun setQuery(q: String) = _state.update { it.copy(query = q) }
+
+    /** A tap on a refund: takes it off, or puts as much of it on the expense as fits. */
+    fun toggle(refundId: Long) {
+        val s = _state.value
+        if (!s.inputs[refundId].isNullOrBlank()) return clear(refundId)
+        if (s.typedTotal < s.cost) fill(refundId)
     }
 
     fun save() {

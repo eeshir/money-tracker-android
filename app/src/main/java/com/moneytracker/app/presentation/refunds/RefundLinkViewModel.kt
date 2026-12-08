@@ -46,7 +46,9 @@ data class RefundLinkState(
     val notice: List<RefundLinks.Problem>? = null,
     val saved: Boolean = false,
     /** The loaded transaction is not a saved refund (e.g. it was just switched to Refund and not saved yet). */
-    val unavailable: Boolean = false
+    val unavailable: Boolean = false,
+    /** Expenses to list first: those linked when the sheet opened and those the refund most likely pays back. */
+    val suggested: Set<Long> = emptySet()
 ) {
     private fun amountOf(key: String) = inputs[key]?.trim()?.replace(",", "")?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
 
@@ -62,7 +64,9 @@ data class RefundLinkState(
             return if (q.isEmpty()) targets else targets.filter { t ->
                 val e = t.expense
                 e.merchantName.lowercase().contains(q) || e.category.lowercase().contains(q) ||
-                    (t.category?.lowercase()?.contains(q) == true) || (e.description?.lowercase()?.contains(q) == true)
+                    (t.category?.lowercase()?.contains(q) == true) || (e.description?.lowercase()?.contains(q) == true) ||
+                    // An amount typed as it reads: "3560" or "3,560".
+                    t.cost.stripTrailingZeros().toPlainString().startsWith(q.replace(",", ""))
             }
         }
 
@@ -72,6 +76,9 @@ data class RefundLinkState(
 
 /** One transaction on the other end of a refund link, with how much of the refund sits on it. */
 data class LinkedTransaction(val id: Long, val name: String, val date: java.time.LocalDate, val amount: BigDecimal, val currency: String)
+
+/** How many likely matches are listed above the rest. */
+private const val LIKELY = 5
 
 @HiltViewModel
 class RefundLinkViewModel @Inject constructor(
@@ -123,7 +130,8 @@ class RefundLinkViewModel @Inject constructor(
             val candidates = transactions.getLinkableExpenses(
                 refund.currency, refund.dateTime.minusDays(365), mine.map { it.expenseId }.ifEmpty { listOf(-1L) }
             ).filter { RefundLinks.canLink(refund, it) }
-            val splitsByTx = splitDao.getSplitsForTransactions(candidates.map { it.id }.ifEmpty { listOf(-1L) }).groupBy { it.transactionId }
+            // In batches: old Android's SQLite takes at most 999 values in one query.
+            val splitsByTx = candidates.map { it.id }.chunked(900).flatMap { splitDao.getSplitsForTransactions(it) }.groupBy { it.transactionId }
             val others = allocations.getAllLive().filter { it.refundId != refundId }.groupBy { it.expenseId }
             val targets = candidates.flatMap { e -> targetsFor(e, splitsByTx[e.id].orEmpty(), others[e.id].orEmpty()) }
             val keys = targets.map { it.key }.toSet()
@@ -134,8 +142,15 @@ class RefundLinkViewModel @Inject constructor(
                 val key = if (exact in keys) exact else targets.firstOrNull { it.expense.id == a.expenseId }?.key ?: continue
                 inputs[key] = (inputs[key] ?: BigDecimal.ZERO) + a.amount
             }
+            // Linked ones first, then the likeliest, then the rest by date. Fixed on opening, so a tap moves nothing.
+            val linkedIds = mine.map { it.expenseId }.distinct()
+            val likely = com.moneytracker.app.data.refunds.CardRefundMatcher.ranked(refund, candidates).map { it.id }.take(LIKELY)
+            val order = (linkedIds + likely).distinct().withIndex().associate { it.value to it.index }
+            val sorted = targets.sortedWith(
+                compareBy<LinkTarget> { order[it.expense.id] ?: Int.MAX_VALUE }.thenByDescending { it.expense.dateTime }
+            )
             _state.value = RefundLinkState(
-                refund = refund, targets = targets,
+                refund = refund, targets = sorted, suggested = order.keys,
                 inputs = inputs.mapValues { it.value.stripTrailingZeros().toPlainString() }
             )
         }
@@ -166,6 +181,14 @@ class RefundLinkViewModel @Inject constructor(
     }
 
     fun clear(key: String) = _state.update { it.copy(inputs = it.inputs - key, notice = null) }
+
+    /** A tap on an expense: takes it off, or puts as much of the refund on it as fits. */
+    fun toggle(key: String) {
+        val s = _state.value
+        if (!s.inputs[key].isNullOrBlank()) return clear(key)
+        val t = s.targets.firstOrNull { it.key == key } ?: return
+        if (s.floater.min(t.room).signum() > 0) fill(key)
+    }
 
     fun save() {
         val s = _state.value

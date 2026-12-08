@@ -4,27 +4,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,7 +30,7 @@ import java.time.format.DateTimeFormatter
 private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 /**
- * Chooses which expenses a refund pays back and how much goes on each. What is not placed anywhere is the floater:
+ * Chooses which expenses a refund pays back: tap a purchase to link it. What is not placed anywhere is the floater:
  * it counts for nothing until it is linked. Saving replaces the refund's links.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,7 +57,7 @@ fun RefundLinkSheet(
         onDismissRequest = { close() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.refund_link_title), style = MaterialTheme.typography.titleLarge)
             if (refund == null) {
                 Text(
@@ -79,65 +73,49 @@ fun RefundLinkSheet(
             }
             val currency = refund.currency
             Text(
-                stringResource(R.string.refund_link_summary, CurrencyFormatter.formatCurrency(refund.amount, currency)),
-                style = MaterialTheme.typography.bodyMedium
+                "${refund.merchantName} · ${refund.dateTime.format(DAY)}",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(
-                stringResource(R.string.refund_link_floater_line, CurrencyFormatter.formatCurrency(state.linked, currency), CurrencyFormatter.formatCurrency(state.floater.max(java.math.BigDecimal.ZERO), currency)),
-                style = MaterialTheme.typography.titleMedium,
-                color = if (state.overRefund) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-            )
-            if (state.overRefund) {
-                Text(stringResource(R.string.refund_link_over_refund), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            } else if (state.floater.signum() > 0) {
+            LinkProgress(state.linked, refund.amount, currency, over = state.overRefund)
+            if (!state.overRefund && state.floater.signum() > 0) {
                 Text(stringResource(R.string.refund_link_floater_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             state.notice?.let {
                 Text(stringResource(R.string.refund_link_cut_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
-            OutlinedTextField(
-                value = state.query, onValueChange = viewModel::setQuery, singleLine = true,
-                label = { Text(stringResource(R.string.refund_link_search)) }, modifier = Modifier.fillMaxWidth()
-            )
+            LinkSearchField(state.query, stringResource(R.string.refund_link_search), viewModel::setQuery)
             val shown = state.visibleTargets
             if (shown.isEmpty()) {
                 Text(stringResource(R.string.refund_link_none), style = MaterialTheme.typography.bodyMedium)
             }
-            LazyColumn(Modifier.weight(1f, fill = false)) {
-                items(shown, key = { it.key }) { target ->
-                    val e = target.expense
-                    val typed = state.inputs[target.key].orEmpty()
-                    val over = (typed.trim().toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO) > target.room
-                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        Text(
-                            e.merchantName + (target.category?.let { " · $it" } ?: ""),
-                            style = MaterialTheme.typography.bodyLarge
+            val (best, others) = shown.partition { it.expense.id in state.suggested }
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(R.string.link_section_best to best, R.string.link_section_other to others).forEach { (title, rows) ->
+                    if (rows.isEmpty()) return@forEach
+                    item(key = title) { LinkSectionTitle(stringResource(title)) }
+                    items(rows, key = { it.key }) { target ->
+                        val e = target.expense
+                        val typed = state.inputs[target.key].orEmpty()
+                        val over = (typed.trim().toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO) > target.room
+                        LinkRow(
+                            title = e.merchantName + (target.category?.let { " · $it" } ?: ""),
+                            detail = listOfNotNull(
+                                e.dateTime.format(DAY), e.accountNumber?.takeIf { it.isNotBlank() }?.let { "••$it" },
+                                target.takenByOthers.takeIf { it.signum() > 0 }
+                                    ?.let { stringResource(R.string.refund_link_already, CurrencyFormatter.formatCurrency(it, e.currency)) }
+                            ).joinToString(" · "),
+                            amountText = CurrencyFormatter.formatCurrency(target.cost, e.currency),
+                            currency = e.currency,
+                            typed = typed,
+                            enabled = state.floater.signum() > 0 && target.room.signum() > 0,
+                            error = if (over) stringResource(R.string.refund_link_room, CurrencyFormatter.formatCurrency(target.room, e.currency)) else null,
+                            onToggle = { viewModel.toggle(target.key) },
+                            onType = { viewModel.setAmount(target.key, it) }
                         )
-                        Text(
-                            "${e.dateTime.format(DAY)} · ${CurrencyFormatter.formatCurrency(target.cost, e.currency)}" +
-                                if (target.takenByOthers.signum() > 0) " · " + stringResource(R.string.refund_link_already, CurrencyFormatter.formatCurrency(target.takenByOthers, e.currency)) else "",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = typed, onValueChange = { viewModel.setAmount(target.key, it) }, singleLine = true,
-                                isError = over,
-                                supportingText = if (over) ({ Text(stringResource(R.string.refund_link_room, CurrencyFormatter.formatCurrency(target.room, e.currency))) }) else null,
-                                label = { Text(stringResource(R.string.refund_link_amount)) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.width(160.dp)
-                            )
-                            TextButton(onClick = { viewModel.fill(target.key) }, enabled = target.room.signum() > 0) { Text(stringResource(R.string.refund_link_fill)) }
-                            if (typed.isNotBlank()) TextButton(onClick = { viewModel.clear(target.key) }) { Text(stringResource(R.string.refund_link_clear)) }
-                        }
                     }
-                    HorizontalDivider()
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { close() }) { Text(stringResource(R.string.card_rewards_cancel)) }
-                Button(onClick = viewModel::save, enabled = state.canSave) { Text(stringResource(R.string.refund_link_save)) }
-            }
+            LinkSheetButtons(state.canSave, onCancel = { close() }, onSave = viewModel::save)
         }
     }
 }

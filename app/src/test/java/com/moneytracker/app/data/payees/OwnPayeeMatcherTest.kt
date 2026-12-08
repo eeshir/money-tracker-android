@@ -27,6 +27,56 @@ class OwnPayeeMatcherTest {
     private val cardBill = OwnPayeeRule(payee = "card bill svc", targetBank = "Bank C", targetLast4 = "3333")
     private val anyCard = OwnPayeeRule(payee = "pay hub")
 
+    // --- which card a bill payment paid ---
+
+    private fun due(card: String, total: String, bank: String = "Bank C") = com.moneytracker.app.data.statement.CardDue(
+        bank, card, java.time.LocalDate.of(2026, 10, 1), java.time.LocalDate.of(2026, 10, 20), BigDecimal(total), null
+    )
+
+    @Test
+    fun `a payment matching another card's statement total goes to that card`() {
+        val dues = listOf(due("3333", "1500.00"), due("4444", "9000.00"))
+        fun paid(amount: String, at: LocalDateTime = LocalDateTime.of(2026, 10, 11, 12, 0)) =
+            OwnPayeeMatcher.cardPaid(cardBill, tx(1, TransactionType.EXPENSE, amount, "Bank A", "1111", payee = "Card Bill Svc", at = at), dues)
+        assertEquals("4444", paid("9000.02"))
+        assertEquals("3333", paid("1500"))
+        assertNull(paid("700")) // no card asks for this: the rule stands
+        assertNull(paid("9000", LocalDateTime.of(2026, 9, 30, 12, 0))) // before that statement
+        assertNull(paid("9000", LocalDateTime.of(2026, 11, 15, 12, 0))) // long after its due date
+    }
+
+    @Test
+    fun `two cards asking for the same amount, or a rule that pays no card, are left alone`() {
+        val debit = tx(1, TransactionType.EXPENSE, "1500", "Bank A", "1111", payee = "Card Bill Svc")
+        assertNull(OwnPayeeMatcher.cardPaid(cardBill, debit, listOf(due("3333", "1500"), due("4444", "1500"))))
+        assertNull(OwnPayeeMatcher.cardPaid(self, debit, listOf(due("4444", "1500", bank = "Bank B")))) // target is not a card with a statement
+        assertNull(OwnPayeeMatcher.cardPaid(anyCard, debit, listOf(due("3333", "1500"))))
+    }
+
+    @Test
+    fun `with no statement due, the one card owing this amount is the one paid`() {
+        fun card(last4: String, owed: String, at: LocalDateTime = LocalDateTime.of(2026, 10, 1, 9, 0)) =
+            com.moneytracker.app.data.database.entity.AccountBalanceEntity(
+                bankName = "Bank C", accountLast4 = last4, balance = BigDecimal(owed), timestamp = at, isCreditCard = true
+            )
+        val debit = tx(1, TransactionType.EXPENSE, "9000.02", "Bank A", "1111", payee = "Card Bill Svc")
+        assertEquals("4444", OwnPayeeMatcher.cardOwing(cardBill, debit, listOf(card("3333", "120"), card("4444", "9000"))))
+        // Two cards owing it, a balance recorded after the payment, or a rule's card that is not a card here: no guess.
+        assertNull(OwnPayeeMatcher.cardOwing(cardBill, debit, listOf(card("3333", "9000"), card("4444", "9000"))))
+        assertNull(OwnPayeeMatcher.cardOwing(cardBill, debit, listOf(card("3333", "120"), card("4444", "9000", LocalDateTime.of(2026, 10, 12, 9, 0)))))
+        assertNull(OwnPayeeMatcher.cardOwing(cardBill, debit, listOf(card("4444", "9000"))))
+    }
+
+    @Test
+    fun `a bill service pays the card whose statement bill it is, whatever the bank`() {
+        val dues = listOf(due("3333", "1500.00"), due("7777", "15200.71", bank = "Bank D"))
+        fun billed(amount: String, rule: OwnPayeeRule = anyCard) =
+            OwnPayeeMatcher.cardBilled(rule, tx(1, TransactionType.EXPENSE, amount, "Bank A", "1111", payee = "Pay Hub"), dues)?.cardLast4
+        assertEquals("7777", billed("15200.71"))
+        assertNull(billed("18300")) // what the card owes today is not its bill
+        assertNull(billed("1500", cardBill)) // a rule that names its card keeps it
+    }
+
     // --- which rule applies ---
 
     @Test

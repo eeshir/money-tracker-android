@@ -96,6 +96,11 @@ spending figures through its link, but takes back no reward (`RewardCalculator.c
 Under a capped rule, refunds come off what was earned before the cap: a cycle still over its cap after its refunds
 loses nothing, in whatever order they arrived.
 
+## Refunds texted twice
+
+HDFC texts a card refund twice ("Transaction Reversed", then "refunded by … adjusted against"). `RefundEchoes` pairs
+them one to one and `CardRefundLinker` removes the later one with the balance row it wrote.
+
 ## Backup and restore
 
 `refund_allocations` is a defaulted list in `DatabaseSnapshot` (old backups decode to no links). Both transaction
