@@ -23,7 +23,8 @@ class CardRefundLinker @Inject constructor(
     private val refundLinks: RefundLinkRepository,
     private val separateRows: com.moneytracker.app.data.statement.SeparateRowStore,
     private val accountBalances: com.moneytracker.app.data.repository.AccountBalanceRepository,
-    private val investmentTidy: com.moneytracker.app.data.payees.InvestmentTidyRunner
+    private val investmentTidy: com.moneytracker.app.data.payees.InvestmentTidyRunner,
+    private val routeAliasTidy: com.moneytracker.app.data.payees.RouteAliasTidyRunner
 ) {
     private val lock = Mutex()
 
@@ -69,6 +70,7 @@ class CardRefundLinker @Inject constructor(
             excludeEmiConversions()
             nameCutOffMyntra()
             runCatching { investmentTidy.runOnce() } // once: brokers' payments read as spending become investments
+            runCatching { routeAliasTidy.runOnce() } // once: a name given to a voucher route no longer covers every voucher
             removeRepeatedRefunds()
             val all = recent()
             val waiting = all.filter(CardRefundMatcher::isUnlinkedMerchantRefund).sortedBy { it.dateTime }

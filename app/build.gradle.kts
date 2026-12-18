@@ -21,8 +21,8 @@ android {
         applicationId = "com.moneytracker.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 169
-        versionName = "2.51.0"
+        versionCode = 170
+        versionName = "2.51.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         

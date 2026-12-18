@@ -1,0 +1,2 @@
+• A name given to a voucher purchase (Gyftr) renames just that purchase, not every voucher.
+• The old display name on all vouchers is removed; later vouchers show the bank wording until named.

@@ -994,9 +994,11 @@ class TransactionDetailViewModel @Inject constructor(
                 // still count the txn but the txn would show "Mark as loan" again
                 // (#688). Carry the current persisted values through the save.
                 val currentPersisted = _transaction.value
+                // A name typed for a voucher route renames this purchase only, not every one under the route.
+                val routeRename = routeAliasAsRename(currentPersisted?.merchantName, _originalMerchantAlias, _merchantAlias.value)
                 val normalizedTransaction = toSave.copy(
                     // Keep the user's casing: "IRCTC" stays "IRCTC" (#876).
-                    merchantName = toSave.merchantName.trim(),
+                    merchantName = routeRename ?: toSave.merchantName.trim(),
                     reference = normalizeReference(toSave.reference),
                     bankName = resolvedBankName,
                     receiptPath = newReceiptPath,
@@ -1118,7 +1120,7 @@ class TransactionDetailViewModel @Inject constructor(
                 // transactions from the old merchant still use.
                 val newMerchantName = normalizedTransaction.merchantName
                 val originalMerchantName = _transaction.value?.merchantName
-                val write = aliasWriteOnSave(
+                val write = if (routeRename != null) null else aliasWriteOnSave(
                     originalMerchantName, newMerchantName, _originalMerchantAlias, _merchantAlias.value,
                     existingAliasForMerchant = merchantAliasRepository.getAliasForMerchant(newMerchantName)
                 )
@@ -1360,6 +1362,21 @@ internal fun merchantKeyForApply(originalMerchant: String?, savedMerchant: Strin
 
 /** A typed reference number as stored: trimmed, and null when blank (#996). */
 internal fun normalizeReference(raw: String?): String? = raw?.trim()?.ifEmpty { null }
+
+/**
+ * Voucher routes ("GYFTRVI…"): the bank names the route, not the shop, so one name covers every shop a voucher
+ * was bought for.
+ */
+internal fun isPaymentRoute(merchant: String?): Boolean = merchant != null && Regex("""(?i)gyftr[a-z]*\d*""").matches(merchant.trim())
+
+/**
+ * The name to give this one transaction when a display name is typed for a payment route, or null. An alias belongs
+ * to a merchant name and shows on every transaction under it, which is wrong for a route.
+ */
+internal fun routeAliasAsRename(merchant: String?, originalAlias: String, editedAlias: String): String? {
+    val edited = editedAlias.trim()
+    return edited.takeIf { isPaymentRoute(merchant) && it.isNotEmpty() && it != originalAlias.trim() }
+}
 
 internal sealed class AliasWrite {
     data class Set(val merchant: String, val alias: String) : AliasWrite()

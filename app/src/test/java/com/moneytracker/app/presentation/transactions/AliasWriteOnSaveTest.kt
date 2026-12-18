@@ -40,4 +40,13 @@ class AliasWriteOnSaveTest {
     fun `clearing the alias removes it`() {
         assertEquals(AliasWrite.Remove("Google Play"), aliasWriteOnSave("Google Play", "Google Play", "Play Store", "  "))
     }
+
+    @Test
+    fun `a name typed for a voucher route renames that one purchase instead of becoming an alias`() {
+        assertEquals("sample cinema", routeAliasAsRename("GyftrXY12345678", originalAlias = "", editedAlias = " sample cinema "))
+        assertNull(routeAliasAsRename("GyftrXY12345678", originalAlias = "sample cinema", editedAlias = "sample cinema")) // unchanged
+        assertNull(routeAliasAsRename("GyftrXY12345678", originalAlias = "sample cinema", editedAlias = "")) // cleared: removes the alias
+        assertNull(routeAliasAsRename("Google Play", originalAlias = "", editedAlias = "Play Store")) // an ordinary merchant keeps aliases
+        assertNull(routeAliasAsRename(null, originalAlias = "", editedAlias = "x"))
+    }
 }
